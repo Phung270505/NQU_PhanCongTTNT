@@ -52,6 +52,7 @@ Nếu có mục cần kiểm tra, mở **Chi tiết đối chiếu** và **Xem d
 | --- | --- |
 | [`gui/`](gui/) | Giao diện HTML, CSS và JavaScript. |
 | [`gui_ttnt.py`](gui_ttnt.py) | Máy chủ cục bộ, nhận tệp và trả kết quả cho giao diện. |
+| [`app.py`](app.py), [`vercel.json`](vercel.json) | Điểm khởi chạy và cấu hình Vercel, dùng cùng backend xử lý tệp với bản cục bộ. |
 | [`nhap_bang_tuan.py`](nhap_bang_tuan.py), [`nhap_pdf.py`](nhap_pdf.py) | Đọc Excel theo tuần, đọc PDF theo mẫu của trường và chuẩn hóa dữ liệu. |
 | [`trich_xuat_openai.py`](trich_xuat_openai.py) | Đọc tệp qua OpenAI khi người dùng chọn tính năng trích xuất. |
 | [`rulebase_chuyen_de_ai.md`](rulebase_chuyen_de_ai.md) | Quy tắc cho 36 tiết, gồm căn cứ chọn nhóm ưu tiên và điều kiện của từng nhóm dạy thay. |
@@ -71,4 +72,6 @@ Trong mẫu này, **`Giao_vien`** chứa nhóm và mức tiết tối đa năm h
 
 ## Triển khai web
 
-Repo hiện chạy cục bộ tại `127.0.0.1`. Để triển khai trên Vercel, cần bổ sung điểm khởi chạy Python tương thích và cấu hình các đường dẫn cho giao diện, API đọc tệp, tạo đề xuất và xuất Excel.
+Kết nối dự án Vercel với repo GitHub này và chọn nhánh sản xuất `main`. Trong phần cài đặt Vercel, đặt **Root Directory** là thư mục gốc của repo, chọn **Flask** và dùng thiết lập mặc định cho **Build Command** và **Output Directory**. Điểm khởi chạy là `app.py`. Nếu bản cũ trỏ vào thư mục `gui/`, cập nhật cài đặt rồi triển khai lại để Vercel đưa các API Python vào bản dựng.
+
+Bản web đọc PDF theo mẫu trường và lập bảng trên máy chủ Vercel bằng cùng rulebase với bản cục bộ. Giới hạn tải lên mặc định của bản web là **4,5 MB**, còn bản cục bộ nhận tối đa **12 MB**. API key dùng riêng cho nút **Trích xuất bằng OpenAI**, nhập qua giao diện hoặc cấu hình bằng biến `OPENAI_API_KEY` của môi trường triển khai.

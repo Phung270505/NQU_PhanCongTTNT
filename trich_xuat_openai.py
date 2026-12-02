@@ -141,9 +141,9 @@ def _file_input(data, extension):
     return part
 
 
-def _response_json(request):
+def _response_json(request, *, timeout=240):
     try:
-        with build_opener(NoRedirect()).open(request, timeout=240) as response:
+        with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
             return json.load(response)
     except HTTPError as error:
         with error:
@@ -193,7 +193,7 @@ def _validated_schedule(value):
     return rows, [note.strip() for note in warnings if note.strip()]
 
 
-def _read_schedule(file_part, key, previous=None):
+def _read_schedule(file_part, key, previous=None, *, timeout=240):
     prompt = "Trích tất cả dòng phân công theo tài liệu đính kèm."
     if previous is not None:
         prompt += "\nBản đọc ban đầu cần đối chiếu:\n" + json.dumps(previous, ensure_ascii=False)
@@ -207,7 +207,7 @@ def _read_schedule(file_part, key, previous=None):
     }
     request = Request(RESPONSE_URL, json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    response = _response_json(request)
+    response = _response_json(request, timeout=timeout)
     if not isinstance(response, dict) or response.get("status") != "completed":
         raise RuntimeError("OpenAI chưa trả đủ kết quả trích xuất. Hãy chia tệp thành các phần nhỏ hơn rồi thử lại.")
 
@@ -248,16 +248,16 @@ def check_loads(rows):
     return issues
 
 
-def extract_schedule(data, extension, api_key=None):
+def extract_schedule(data, extension, api_key=None, *, timeout=240):
     key = (api_key or os.getenv("OPENAI_API_KEY", "")).strip()
     if not key or len(key) > 1000 or not key.isascii() or not key.isprintable() or any(char.isspace() for char in key):
         raise ValueError("Nhập API key OpenAI hoặc đặt biến môi trường OPENAI_API_KEY.")
     file_part = _file_input(data, extension)
-    rows, warnings = _read_schedule(file_part, key)
+    rows, warnings = _read_schedule(file_part, key, timeout=timeout)
     checks = check_loads(rows)
     if rows and (warnings or checks):
         try:
-            revised, revised_notes = _read_schedule(file_part, key, {"rows": rows, "warnings": warnings + checks[:30]})
+            revised, revised_notes = _read_schedule(file_part, key, {"rows": rows, "warnings": warnings + checks[:30]}, timeout=timeout)
             if revised:
                 if len(revised) < len(rows):
                     revised_notes.append(f"Sau khi đối chiếu, số dòng giảm từ {len(rows)} còn {len(revised)}. Kiểm tra các dòng đã gộp hoặc loại.")

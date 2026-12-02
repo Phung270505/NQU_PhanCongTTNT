@@ -71,7 +71,12 @@ async function sendFile(route, file, key = "") {
     method: "POST", headers, body: file,
   });
   if (!response.headers.get("Content-Type")?.includes("application/json")) {
-    throw new Error("Ứng dụng chưa trả được kết quả. Hãy chạy lại chương trình và thử lại.");
+    const errors = {
+      404: "Bản web chưa kết nối với API xử lý tệp.",
+      413: "Tệp vượt giới hạn tải lên của phiên bản đang dùng. Hãy chọn tệp nhỏ hơn.",
+      504: "Máy chủ hết thời gian xử lý. Hãy thử với tệp nhỏ hơn.",
+    };
+    throw new Error(errors[response.status] || `Máy chủ trả về phản hồi không đọc được (HTTP ${response.status}).`);
   }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Chưa xử lý được tệp Excel.");

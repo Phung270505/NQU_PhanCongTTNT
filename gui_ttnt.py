@@ -27,6 +27,7 @@ from trich_xuat_openai import FILE_TYPES, check_loads, extract_schedule
 ROOT = Path(__file__).resolve().parent
 EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_UPLOAD = 12 * 1024 * 1024
+UPLOAD_ROUTES = {"/api/phan-cong", "/api/kiem-tra-tep", "/api/trich-xuat", "/api/doc-pdf"}
 ASSETS = {
     "/": ("gui/index.html", "text/html; charset=utf-8"),
     "/style.css": ("gui/style.css", "text/css; charset=utf-8"),
@@ -103,8 +104,8 @@ def prepare_extraction(rows, warnings):
     return {"rows": rows, "warnings": warnings, "workbook": workbook}
 
 
-def extract_input(data, extension, key):
-    return prepare_extraction(*extract_schedule(data, extension, key))
+def extract_input(data, extension, key, *, timeout=240):
+    return prepare_extraction(*extract_schedule(data, extension, key, timeout=timeout))
 
 
 def approved_alternatives(imported, periods, query):
@@ -178,6 +179,54 @@ def create_plan(data, shares, query=None):
     }
 
 
+def get_asset(route):
+    if route == "/mau_phan_cong.xlsx":
+        return weekly_template(), EXCEL_MIME, "mau_phan_cong_tuan.xlsx"
+    if route not in ASSETS:
+        raise FileNotFoundError(route)
+    filename, mime = ASSETS[route]
+    return (ROOT / filename).read_bytes(), mime, None
+
+
+def handle_upload(route, query, data, headers, *, timeout=240):
+    if route not in UPLOAD_ROUTES:
+        return {"error": "Không tìm thấy chức năng này."}, HTTPStatus.NOT_FOUND
+    extraction = route == "/api/trich-xuat"
+    pdf = route == "/api/doc-pdf"
+    accepted = FILE_TYPES.values() if extraction else ("application/pdf",) if pdf else (EXCEL_MIME,)
+    mime = headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if mime not in (*accepted, "application/octet-stream"):
+        message = ("Hãy chọn PDF, Excel, Word, tệp văn bản hoặc ảnh được hỗ trợ." if extraction
+                   else "Hãy chọn một tệp PDF." if pdf else "Hãy chọn một tệp Excel .xlsx.")
+        return {"error": message}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    if not data:
+        return {"error": "Tệp tải lên trống."}, HTTPStatus.BAD_REQUEST
+    try:
+        if route == "/api/kiem-tra-tep":
+            answer = inspect_input(data)
+        elif pdf:
+            parsed = read_school_pdf(data)
+            answer = None
+            if parsed is not None:
+                rows, warnings = parsed
+                answer = prepare_extraction(rows, warnings + check_loads(rows))
+        elif extraction:
+            extension = query.get("dinh_dang", [""])[0]
+            key = headers.get("X-OpenAI-Key")
+            answer = extract_input(data, extension, key, timeout=timeout)
+        else:
+            answer = create_plan(data, target_shares(query), query)
+    except (BadZipFile, InvalidFileException, KeyError, ParseError):
+        message = ("Không đọc được tệp tài liệu đã chọn." if extraction or pdf
+                   else "Không đọc được tệp Excel. Hãy dùng tệp .xlsx theo mẫu hoặc chọn trích xuất bằng OpenAI.")
+        return {"error": message}, HTTPStatus.BAD_REQUEST
+    except ValueError as error:
+        return {"error": str(error)}, HTTPStatus.BAD_REQUEST
+    except (OSError, RuntimeError, ImportError) as error:
+        return {"error": str(error)}, HTTPStatus.SERVICE_UNAVAILABLE
+    return answer, HTTPStatus.OK
+
+
 class TTNTHandler(BaseHTTPRequestHandler):
     def is_local(self):
         host = self.headers.get("Host")
@@ -202,23 +251,14 @@ class TTNTHandler(BaseHTTPRequestHandler):
         if not self.is_local():
             self.send_error(HTTPStatus.FORBIDDEN)
             return
-        route = urlsplit(self.path).path
-        if route == "/mau_phan_cong.xlsx":
-            try:
-                self.respond(weekly_template(), EXCEL_MIME, filename="mau_phan_cong_tuan.xlsx")
-            except ImportError:
-                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Can cai XlsxWriter tu requirements.txt.")
-            return
-        if route not in ASSETS:
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        filename, mime = ASSETS[route]
         try:
-            asset = (ROOT / filename).read_bytes()
+            asset, mime, filename = get_asset(urlsplit(self.path).path)
         except FileNotFoundError:
             self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        self.respond(asset, mime, filename=Path(filename).name if mime == EXCEL_MIME else None)
+        except ImportError:
+            self.respond_json({"error": "Cần cài thư viện trong requirements.txt."}, HTTPStatus.SERVICE_UNAVAILABLE)
+        else:
+            self.respond(asset, mime, filename=filename)
 
     def do_POST(self):
         host = self.headers.get("Host")
@@ -226,47 +266,20 @@ class TTNTHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         url = urlsplit(self.path)
-        if url.path not in ("/api/phan-cong", "/api/kiem-tra-tep", "/api/trich-xuat", "/api/doc-pdf"):
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        extraction = url.path == "/api/trich-xuat"
-        pdf = url.path == "/api/doc-pdf"
-        accepted = FILE_TYPES.values() if extraction else ("application/pdf",) if pdf else (EXCEL_MIME,)
-        if self.headers.get_content_type() not in (*accepted, "application/octet-stream"):
-            message = ("Hãy chọn PDF, Excel, Word, tệp văn bản hoặc ảnh được hỗ trợ." if extraction
-                       else "Hãy chọn một tệp PDF." if pdf else "Hãy chọn một tệp Excel .xlsx.")
-            self.respond_json({"error": message}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
-            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_UPLOAD:
-                raise ValueError("Hãy chọn tệp có dung lượng từ 1 byte đến 12 MB.")
-            data = self.rfile.read(length)
-            query = parse_qs(url.query, keep_blank_values=True)
-            if url.path == "/api/kiem-tra-tep":
-                answer = inspect_input(data)
-            elif pdf:
-                parsed = read_school_pdf(data)
-                answer = None
-                if parsed is not None:
-                    rows, warnings = parsed
-                    answer = prepare_extraction(rows, warnings + check_loads(rows))
-            elif extraction:
-                extension = query.get("dinh_dang", [""])[0]
-                key = self.headers.get("X-OpenAI-Key")
-                answer = extract_input(data, extension, key)
-            else:
-                answer = create_plan(data, target_shares(query), query)
-        except (BadZipFile, InvalidFileException, KeyError, ParseError):
-            message = ("Không đọc được tệp tài liệu đã chọn." if extraction or pdf
-                       else "Không đọc được tệp Excel. Hãy dùng tệp .xlsx theo mẫu hoặc chọn trích xuất bằng OpenAI.")
-            self.respond_json({"error": message}, HTTPStatus.BAD_REQUEST)
-        except ValueError as error:
-            self.respond_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
-        except (OSError, RuntimeError, ImportError) as error:
-            self.respond_json({"error": str(error)}, HTTPStatus.SERVICE_UNAVAILABLE)
-        else:
-            self.respond_json(answer)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self.respond_json({"error": "Tệp tải lên trống."}, HTTPStatus.BAD_REQUEST)
+            return
+        if length > MAX_UPLOAD:
+            self.respond_json({"error": "Tệp vượt giới hạn tải lên 12 MB."}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            return
+        data = self.rfile.read(length)
+        query = parse_qs(url.query, keep_blank_values=True)
+        answer, status = handle_upload(url.path, query, data, self.headers)
+        self.respond_json(answer, status)
 
 
 def main():

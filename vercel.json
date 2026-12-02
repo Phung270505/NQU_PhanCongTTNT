@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "functions": {
+    "app.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{.venv/**,.idea/**,**/__pycache__/**,outputs/**,phancongchuyenmon.pdf,phan_cong_ttnt.xlsx}"
+    }
+  }
+}
