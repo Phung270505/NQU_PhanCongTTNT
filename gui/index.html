@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phân công TTNT · THPT Ngô Quyền – Đà Nẵng</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="container school">
+      <span class="school-mark" aria-hidden="true">NQ</span>
+      <div>
+        <strong>THPT Ngô Quyền</strong>
+        <span>Đà Nẵng</span>
+      </div>
+    </div>
+  </header>
+  <div class="container introduction">
+    <h1>Phân công giảng dạy trí tuệ nhân tạo</h1>
+    <p>Lập lịch dạy theo khối 10–12 từ bảng phân công giáo viên của trường.</p>
+  </div>
+  <main class="container workspace">
+    <form id="plan-form" class="card" aria-label="Thiết lập phương án phân công">
+      <fieldset id="settings">
+        <section class="section" aria-labelledby="file-title">
+          <div class="section-heading">
+            <h2 id="file-title">Bảng phân công</h2>
+            <a href="/mau_phan_cong.xlsx" download>Tải tệp mẫu</a>
+          </div>
+          <label class="file-control">
+            <input id="source" type="file" accept=".pdf,.xlsx,.xls,.docx,.doc,.csv,.tsv,.txt,.png,.jpg,.jpeg,.webp"
+              aria-label="Chọn tệp phân công giáo viên" required>
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong id="selected-file">Chọn tệp phân công</strong>
+            <small>PDF, Excel, Word, văn bản hoặc ảnh · tối đa 12 MB</small>
+          </label>
+          <p id="file-info" class="muted file-info" role="status" hidden></p>
+          <details id="ai-reader" class="ai-reader" hidden>
+            <summary>Trích xuất bằng OpenAI</summary>
+            <p class="muted file-info">Tệp được gửi đến OpenAI khi bấm trích xuất.</p>
+            <label class="select-label" for="openai-key">OpenAI API key</label>
+            <input id="openai-key" class="key-input" type="password" autocomplete="off" placeholder="Để trống nếu đã đặt OPENAI_API_KEY">
+            <button id="extract" type="button" class="button secondary">Trích xuất bằng OpenAI</button>
+          </details>
+          <section id="extracted" class="extracted" aria-label="Dữ liệu đã đọc" hidden>
+            <p id="extracted-count" class="extracted-count" role="status"></p>
+            <p id="extracted-review" class="muted file-info" hidden></p>
+            <div id="extracted-actions" class="extracted-actions">
+              <button id="use-extracted" class="button primary" type="button">Dùng dữ liệu này</button>
+              <a id="save-extracted" class="button secondary" download="phan_cong_da_chuan_hoa.xlsx">Tải bảng đã đọc</a>
+            </div>
+            <details id="extracted-details" hidden>
+              <summary>Chi tiết đối chiếu</summary>
+              <ul id="extracted-warnings" class="extraction-notes"></ul>
+            </details>
+            <details id="extracted-preview">
+              <summary>Xem dữ liệu đã đọc</summary>
+              <div class="table-wrap extracted-table" tabindex="0" aria-label="Xem trước bảng trích xuất">
+                <table>
+                  <thead><tr><th scope="col">Giáo viên</th><th scope="col">Môn/hoạt động</th><th scope="col">Các lớp</th><th scope="col">Số lớp</th><th scope="col">Lớp/tuần</th><th scope="col">Tiết/tuần</th><th scope="col">Vị trí</th></tr></thead>
+                  <tbody id="extracted-rows"></tbody>
+                </table>
+              </div>
+            </details>
+          </section>
+        </section>
+
+        <section class="section" aria-labelledby="mode-title">
+          <h2 id="mode-title">Cách phân công</h2>
+          <div class="modes">
+            <label class="mode">
+              <input type="radio" name="mode" value="auto" checked>
+              <span><strong>Tự cân bằng</strong><small>Ưu tiên chuyên môn, sau đó xét tải dạy.</small></span>
+            </label>
+            <label class="mode">
+              <input type="radio" name="mode" value="custom">
+              <span><strong>Theo tỷ lệ của trường</strong><small>Nhập mục tiêu cho ba nhóm.</small></span>
+            </label>
+          </div>
+          <fieldset id="targets" class="targets" hidden disabled>
+            <legend>Tỷ lệ mong muốn (%)</legend>
+            <div class="ratio-fields">
+              <label>Tin<input name="Tin" type="number" min="0" max="100" step="any" value="50" required></label>
+              <label>Khoa học tự nhiên<input name="KHTN" type="number" min="0" max="100" step="any" value="25" required></label>
+              <label>Khoa học xã hội<input name="KHXH" type="number" min="0" max="100" step="any" value="25" required></label>
+            </div>
+            <p id="target-note" class="muted"></p>
+          </fieldset>
+        </section>
+      </fieldset>
+      <button id="generate" type="submit" class="button primary" disabled>Tạo đề xuất</button>
+      <div id="error-message" class="notice error" role="alert" hidden></div>
+    </form>
+
+    <div class="output">
+    <section class="card results" aria-labelledby="results-title">
+      <div class="section-heading">
+        <h2 id="results-title">Kết quả phân công</h2>
+        <a id="download" class="button primary" download="phan_cong_ttnt.xlsx" hidden>Tải bảng Excel</a>
+      </div>
+      <p id="empty-result" class="empty-result" role="status">Chọn bảng phân công để xem lịch dạy.</p>
+      <div id="plan-result" hidden>
+        <div class="summary" role="status">
+          <strong id="result-count"></strong>
+          <span id="result-classes"></span>
+        </div>
+        <div id="group-results" class="group-results"></div>
+        <p id="result-note" class="notice" hidden></p>
+        <section class="advice" aria-labelledby="advice-title">
+          <h3 id="advice-title">Đề xuất cho trường</h3>
+          <ul id="advice-items"></ul>
+        </section>
+      </div>
+    </section>
+    <details id="staff-summary" class="card staff-summary" hidden>
+      <summary>Giáo viên và tải đang dạy</summary>
+      <div class="table-wrap staff-table" tabindex="0" aria-label="Giáo viên và tải dạy theo nhóm">
+        <table>
+          <thead><tr><th scope="col">Nhóm</th><th scope="col">Số GV</th><th id="staff-unit" scope="col">Tiết/tuần</th><th scope="col">TTNT đề xuất<br>(tiết/năm)</th></tr></thead>
+          <tbody id="staff-results"></tbody>
+        </table>
+      </div>
+      <p id="staff-note" class="muted file-info" hidden></p>
+    </details>
+    <section id="overview" class="card overview" aria-labelledby="overview-title" hidden>
+      <div class="section-heading">
+        <h2 id="overview-title">Lịch dạy tổng quát</h2>
+        <label class="overview-filter">Xem theo khối <select id="overview-grade"><option value="all">Tất cả</option></select></label>
+      </div>
+      <div class="table-wrap overview-table" tabindex="0" aria-label="Lịch dạy theo khối">
+        <table>
+          <thead><tr><th scope="col">Khối</th><th scope="col">Bài</th><th scope="col">Nhóm giáo viên phụ trách</th><th scope="col">Ghi chú/yêu cầu</th></tr></thead>
+          <tbody id="overview-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    </div>
+  </main>
+</body>
+</html>
